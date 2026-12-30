@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend (unit + e2e)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      # Same images and ports as docker-compose.yml, so .env.example works as-is.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: syncmesh
+          POSTGRES_PASSWORD: syncmesh
+          POSTGRES_DB: syncmesh
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U syncmesh -d syncmesh"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm install -g npm@11
+      - run: npm ci
+      - run: cp .env.example .env
+      - run: npm test
+      - run: npm run migration:run
+      - run: npm run test:e2e
+
+  mobile:
+    name: Mobile (typecheck + unit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm install -g npm@11
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

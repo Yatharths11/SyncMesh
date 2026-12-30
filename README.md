@@ -1,5 +1,8 @@
 # SyncMesh
 
+[![CI](https://github.com/Yatharths11/SyncMesh/actions/workflows/ci.yml/badge.svg)](https://github.com/Yatharths11/SyncMesh/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 An offline-first collaborative document editor: a React Native app and a NestJS
 backend that keep documents in sync with **Yjs CRDTs** over **Socket.io**, scale
 horizontally with **Redis pub/sub**, and persist every change to **Postgres**.

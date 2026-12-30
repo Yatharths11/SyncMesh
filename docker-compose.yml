@@ -1,0 +1,74 @@
+# Local infrastructure for SyncMesh.
+#   docker compose up -d          -> Postgres + Redis only (run the API with `npm run start:dev`)
+#   docker compose --profile scale up -d --build
+#                                 -> also two API instances behind nginx, to see Redis
+#                                    pub/sub fan-out keep clients on different nodes in sync.
+name: syncmesh
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: syncmesh
+      POSTGRES_PASSWORD: syncmesh
+      POSTGRES_DB: syncmesh
+    ports:
+      # Host port 5433, not 5432: a Postgres installed on the machine (Homebrew,
+      # Postgres.app) usually owns 5432, and the API would silently connect to
+      # that one instead and fail with "password authentication failed".
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U syncmesh -d syncmesh"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api-1: &api
+    profiles: ["scale"]
+    build: ./backend
+    env_file: ./backend/.env
+    environment: &api-env
+      NODE_ENV: production # JSON logs; pretty-printing is a dev-only dependency
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://syncmesh:syncmesh@postgres:5432/syncmesh
+      REDIS_URL: redis://redis:6379
+      INSTANCE_NAME: api-1
+      RUN_MIGRATIONS: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *api-env
+      INSTANCE_NAME: api-2
+      RUN_MIGRATIONS: "false" # one instance owns migrations
+
+  gateway:
+    profiles: ["scale"]
+    image: nginx:1.27-alpine
+    volumes:
+      - ./infra/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:8080"
+    depends_on: [api-1, api-2]
+
+volumes:
+  pgdata:
+  redisdata:
